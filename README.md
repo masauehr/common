@@ -130,6 +130,10 @@ id_to_name = {s['id']: s['name'] for s in stations}
 | ue2 | AMD_Tools4.py 最新版（20250901）をベースに `linefig_ue` 関数を追加 |
 | ue3 | 20260616 に ue2 からリネーム。Basic認証 → Oracle OAuthデバイスフロー認証に移行 |
 
+ue3 の追加修正:
+
+- 2026-12-15: データ読み込みで `decode_timedelta=False` を指定。SSD の単位が 2027年分から `hours` になり、xarray が時間差型（ナノ秒）に自動変換して年またぎの結合が失敗するため
+
 当リポジトリのプロジェクトでは `AMD_Tools4_ue3` を使用する。  
 トークンファイル: `~/.idcs_device_tokens.json`（初回実行時にデバイスフロー認証で生成）
 
