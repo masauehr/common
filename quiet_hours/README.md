@@ -12,5 +12,5 @@
 - 対象ジョブを増やすときは `TARGETS` に足す。1日1回などの時刻指定ジョブは、止めると実行が失われるので、
   `TARGETS` に入れずに実行時刻を時間帯の外へ動かす。
 - 対象外: 時間帯の外でだけ動く時刻指定ジョブ、ローカル処理（disk_guard）、push のみのジョブ
-  （m5_mini_weather・id37_publish_stats）、常駐プロセス（openclaw・searxng・disaster_sns_server）。
+  （m5_mini_weather）、常駐プロセス（openclaw・searxng・disaster_sns_server）。
 - `com.masahiro.long_range_charts_cps4`（毎月11日）は 18:00 から 20:00 に変更した。

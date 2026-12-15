@@ -29,7 +29,6 @@ TARGETS = [
     "com.masahiro.week_forecast_charts_sync",
     "com.user.disaster_sns_collector",
     "com.user.disaster_sns_trigger",
-    "com.user.id37_bus_delay",
     "com.user.taiwan_radar_failure_notify",
 ]
 
