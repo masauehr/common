@@ -1072,7 +1072,9 @@ def url2dh(url):
         dfile = join(d,p)
         with open(dfile,"wb") as f:
             f.write(data)
-        dh = load_dataset(dfile)
+        # SSD は 2027年分から units が 'hours' になり、xarray が timedelta(ナノ秒) に自動変換してしまう。
+        # 年をまたぐ結合が失敗し、単年でも値が桁違いになるため、自動変換を止めて数値（時間）のまま読む。
+        dh = load_dataset(dfile, decode_timedelta=False)
         if dh and dfile and len(dh.dims)==3:
             dh.time.attrs = {'long_name':'time'}
         return dh, dfile
