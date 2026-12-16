@@ -85,6 +85,7 @@ import codecs
 import urllib
 import urllib.request
 import urllib.parse
+import http.client
 import json
 import time
 import ssl
@@ -277,12 +278,20 @@ MESHLIST = ['3622', '3623', '3624', '3631', '3641', '3724', '3725',
 # [修正後] Oracle OAuthデバイスフロー認証関数群（AMD_Tools4.py 20260216版より移植）
 def save_tokens(data) -> None:
     try:
+        # 応答に無い項目（再認証日時・リフレッシュトークン）は保存済みの値を引き継ぐ
+        try:
+            with open(OCI_TOKEN_FILE) as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            old = {}
         with open(OCI_TOKEN_FILE, "w") as f:
             json.dump({
                 "access_token": data.get("access_token"),
-                "refresh_token": data.get("refresh_token"),
+                "refresh_token": data.get("refresh_token") or old.get("refresh_token"),
                 "expires_in": data.get("expires_in"),
-                "obtained_at": int(time.time())
+                "obtained_at": int(time.time()),
+                # デバイスフロー認証をした日時（有効期間の実績を知るための記録）
+                "authorized_at": data.get("authorized_at") or old.get("authorized_at")
             }, f)
     except Exception as e:
         print(f'トークンファイルを保存できませんでした。{abspath(OCI_TOKEN_FILE)}に書き込めるか確認してください。')
@@ -342,6 +351,7 @@ def poll_for_tokens(device_code: str, interval: int, expires_in: int) -> dict:
             with urllib.request.urlopen(req) as res:
                 data = json.load(res)
                 data["obtained_at"] = int(time.time())
+                data["authorized_at"] = data["obtained_at"]
                 save_tokens(data)
                 print(">>> アクセストークン取得完了")
                 return data
@@ -440,11 +450,25 @@ def ensure_tokens() -> dict:
         return tokens
     reason = "トークンファイルが無い、またはリフレッシュトークンがありません"
     if tokens and tokens.get("refresh_token"):
-        try:
-            return refresh_access_token(tokens["refresh_token"])
-        except Exception as e:
-            print("トークンのリフレッシュが失敗しました。:", e)
-            reason = f"リフレッシュトークンの更新に失敗（{e}）"
+        for wait in (0, 10, 30, 60):  # 起動直後のネットワーク未接続に備えて待つ
+            time.sleep(wait)
+            try:
+                return refresh_access_token(tokens["refresh_token"])
+            except urllib.error.HTTPError as e:
+                last_error = e
+                print("トークンのリフレッシュが失敗しました。:", e)
+                if e.code in (400, 401):  # サーバーが拒否＝本当の失効
+                    reason = f"リフレッシュトークンの更新に失敗（{e}）"
+                    if tokens.get("authorized_at"):
+                        days = (time.time() - tokens["authorized_at"]) / 86400
+                        reason += f"、前回の再認証から{days:.1f}日"
+                    print("失効と判断します。:", reason)
+                    break
+            except (OSError, http.client.HTTPException) as e:  # 通信障害
+                last_error = e
+                print("トークンのリフレッシュが失敗しました（通信障害）。:", e)
+        else:
+            raise last_error  # 失効扱いにせず、呼び出し側のリトライに任せる
     dev = device_authorize()
     _notify_reauth_needed(reason, dev)
     interval = int(dev.get("interval", 5))
