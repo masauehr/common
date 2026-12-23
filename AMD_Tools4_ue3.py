@@ -389,6 +389,12 @@ def refresh_access_token(refresh_token):
             return data
     except (urllib.error.HTTPError, urllib.error.URLError) as e:
         print('トークンのリフレッシュができませんでした。')
+        if isinstance(e, urllib.error.HTTPError):
+            # 拒否理由（invalid_grant等）を記録して、失効か一時的な拒否かを後から区別できるようにする
+            try:
+                print('サーバーの応答本文:', e.read().decode('utf-8', 'replace')[:300])
+            except Exception:
+                pass
         raise
 
 def notify_slack(text: str) -> bool:
@@ -450,14 +456,27 @@ def ensure_tokens() -> dict:
         return tokens
     reason = "トークンファイルが無い、またはリフレッシュトークンがありません"
     if tokens and tokens.get("refresh_token"):
-        for wait in (0, 10, 30, 60):  # 起動直後のネットワーク未接続に備えて待つ
+        comm_waits = [10, 30, 60]   # 通信障害時の再試行間隔（起動直後のネットワーク未接続に備える）
+        reject_waits = [60, 300]    # サーバーが400/401で拒否したときの再試行間隔（一時的な拒否の可能性）
+        wait = 0
+        while True:
             time.sleep(wait)
+            # 待っている間に別の処理（ml_forecast等）が更新していれば、それを使う
+            latest = load_tokens()
+            if latest and is_access_token_valid(latest):
+                return latest
+            if latest and latest.get("refresh_token"):
+                tokens = latest
             try:
                 return refresh_access_token(tokens["refresh_token"])
             except urllib.error.HTTPError as e:
                 last_error = e
                 print("トークンのリフレッシュが失敗しました。:", e)
-                if e.code in (400, 401):  # サーバーが拒否＝本当の失効
+                if e.code in (400, 401):  # サーバーが拒否。一時的な場合があるので間隔を空けて再確認する
+                    if reject_waits:
+                        wait = reject_waits.pop(0)
+                        print(f"サーバーに拒否されました。{wait}秒後に再確認します（一時的な拒否の可能性）")
+                        continue
                     reason = f"リフレッシュトークンの更新に失敗（{e}）"
                     if tokens.get("authorized_at"):
                         days = (time.time() - tokens["authorized_at"]) / 86400
@@ -467,8 +486,9 @@ def ensure_tokens() -> dict:
             except (OSError, http.client.HTTPException) as e:  # 通信障害
                 last_error = e
                 print("トークンのリフレッシュが失敗しました（通信障害）。:", e)
-        else:
-            raise last_error  # 失効扱いにせず、呼び出し側のリトライに任せる
+            if not comm_waits:
+                raise last_error  # 失効扱いにせず、呼び出し側のリトライに任せる
+            wait = comm_waits.pop(0)
     dev = device_authorize()
     _notify_reauth_needed(reason, dev)
     interval = int(dev.get("interval", 5))
